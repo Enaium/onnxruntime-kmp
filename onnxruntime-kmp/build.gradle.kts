@@ -218,6 +218,9 @@ tasks.withType<KotlinNativeLink>().configureEach {
         name.endsWith(key.replaceFirstChar { it.uppercase() })
     } ?: return@configureEach
     val spec = nativeLibSpecs.getValue(targetName)
+    // The extractor Copy task owns native/<key>, so declare the ordering
+    // explicitly (a cached link would otherwise prune the dependency chain).
+    dependsOn("extractNativeLib_$targetName")
     inputs.file(nativeRoot.resolve(spec.key).resolve("lib").resolve(spec.runtimeFile))
 }
 
@@ -330,6 +333,7 @@ kotlin.targets.withType<KotlinNativeTarget>().configureEach {
         group = "onnxruntime"
         description = "Copies the $targetName libonnxruntime next to the test binary."
         dependsOn(linkTask)
+        dependsOn("extractNativeLib_$targetName")
         // Refresh unconditionally so stale copies from previous extractions
         // never linger.
         outputs.upToDateWhen { false }

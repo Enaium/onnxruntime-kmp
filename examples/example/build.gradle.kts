@@ -120,14 +120,16 @@ fun runtimeCopyTask(linkTaskProvider: TaskProvider<KotlinNativeLink>, taskName: 
         group = "example"
         description = "Copies $source next to the $targetName binary."
         dependsOn(linkTaskProvider)
-        // The source may be a versioned symlink; refresh unconditionally so
-        // stale copies from previous extractions never linger.
+        // The extracted package belongs to :onnxruntime-kmp; keep the ordering
+        // explicit so the copy never races the extraction.
+        dependsOn(":onnxruntime-kmp:extractNativeLib_$targetName")
+        // Refresh unconditionally so stale copies from previous extractions
+        // never linger.
         outputs.upToDateWhen { false }
         doFirst {
             File(linkTaskProvider.get().outputFile.get().parentFile, spec.fileName).delete()
         }
         from(source) {
-            // Symlink sources are followed, producing a regular file.
             rename { spec.fileName }
         }
         into(linkTaskProvider.get().outputFile.get().parentFile)
@@ -143,6 +145,15 @@ nativeTargets.forEach { targetName ->
     runtimeCopyTask(linkTask, "copyRuntimeLib_$targetName", targetName)
     tasks.named("${targetName}Test") {
         dependsOn("copyRuntimeLib_$targetName")
+    }
+}
+
+// The example's link tasks also resolve -lonnxruntime from the extracted
+// package, so order them after the extraction as well.
+tasks.withType<KotlinNativeLink>().configureEach {
+    val targetName = nativeTargets.firstOrNull { name.endsWith(it.replaceFirstChar { c -> c.uppercase() }) }
+    if (targetName != null) {
+        dependsOn(":onnxruntime-kmp:extractNativeLib_$targetName")
     }
 }
 
