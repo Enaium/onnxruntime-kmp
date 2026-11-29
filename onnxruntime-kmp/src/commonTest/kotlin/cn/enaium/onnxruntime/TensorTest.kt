@@ -57,7 +57,10 @@ class TensorTest {
         assertEquals(listOf(5f, 7f, 9f), (a + b).toArray().toList())
         assertEquals(listOf(-3f, -3f, -3f), (a - b).toArray().toList())
         assertEquals(listOf(4f, 10f, 18f), (a * b).toArray().toList())
-        assertEquals(listOf(0.25f, 0.4f, 0.5f), (a / b).toArray().toList())
+        // Quotients are exactly representable in float32: Kotlin/JS does not
+        // fround float literals, so 0.4f would not compare equal there.
+        val c = floatArrayOf(2f, 2f, 2f).toTensor(longArrayOf(3))
+        assertEquals(listOf(0.5f, 1f, 1.5f), (a / c).toArray().toList())
 
         assertEquals(listOf(6f, 7f, 8f), (a + 5f).toArray().toList())
         assertEquals(listOf(2f, 4f, 6f), (a * 2f).toArray().toList())

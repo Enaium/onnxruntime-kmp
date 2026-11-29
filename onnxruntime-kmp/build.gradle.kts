@@ -19,18 +19,18 @@ version = rootProject.version
 // =========================================================================
 // Prebuilt ONNX Runtime shared libraries
 //
-// Instead of building onnxruntime from source, we download the official
-// CPU-only prebuilt packages from the GitHub releases and link against the
+// Instead of building onnxruntime from source, we download CPU-only prebuilt
+// packages from the csukuangfj/onnxruntime-libs GitHub releases (which, unlike
+// the official releases, keep shipping Intel-mac builds) and link against the
 // bundled shared library (libonnxruntime). The C API headers ship inside the
 // same package, so cinterop consumes them directly.
-//
-// Note: Microsoft stopped shipping Intel-mac binaries after 1.23.2 (only
-// osx-arm64 is published since 1.24), so the macosX64 target links the last
-// available x86_64 build while all other targets use the latest release.
 // =========================================================================
 
-val onnxRuntimeVersion = "1.31.1"
-val onnxRuntimeMacosX64Version = "1.23.2"
+val onnxRuntimeVersion = "1.31.0"
+
+// Official ONNX Runtime web package (npm) used by the js and wasmJs targets.
+// The npm package has no stable 1.31.0 release, so the 1.31 line is used.
+val onnxRuntimeWebVersion = "1.31.1"
 
 data class NativeLibSpec(
     val targetName: String,
@@ -39,7 +39,6 @@ data class NativeLibSpec(
     val version: String,
     val url: String,
     val zip: Boolean,
-    val symlinks: List<Pair<String, String>>,
     val runtimeFile: String,
 )
 
@@ -47,68 +46,51 @@ val nativeRoot = rootProject.projectDir.resolve("native")
 val downloadsDir = nativeRoot.resolve("downloads")
 
 fun nativeLibs(): Map<String, NativeLibSpec> {
-    val release = "https://github.com/microsoft/onnxruntime/releases/download"
+    val release = "https://github.com/csukuangfj/onnxruntime-libs/releases/download"
     return listOf(
         NativeLibSpec(
             targetName = "macosArm64",
             key = "osx-arm64",
-            artifact = "onnxruntime-osx-arm64-$onnxRuntimeVersion.tgz",
+            artifact = "onnxruntime-osx-arm64-$onnxRuntimeVersion.zip",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-osx-arm64-$onnxRuntimeVersion.tgz",
-            zip = false,
-            symlinks = listOf(
-                "libonnxruntime.1.dylib" to "libonnxruntime.$onnxRuntimeVersion.dylib",
-                "libonnxruntime.dylib" to "libonnxruntime.$onnxRuntimeVersion.dylib",
-            ),
-            runtimeFile = "libonnxruntime.1.dylib",
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-osx-arm64-$onnxRuntimeVersion.zip",
+            zip = true,
+            runtimeFile = "libonnxruntime.dylib",
         ),
         NativeLibSpec(
             targetName = "macosX64",
             key = "osx-x86_64",
-            artifact = "onnxruntime-osx-x86_64-$onnxRuntimeMacosX64Version.tgz",
-            version = onnxRuntimeMacosX64Version,
-            url = "$release/v$onnxRuntimeMacosX64Version/onnxruntime-osx-x86_64-$onnxRuntimeMacosX64Version.tgz",
-            zip = false,
-            symlinks = listOf(
-                "libonnxruntime.1.dylib" to "libonnxruntime.$onnxRuntimeMacosX64Version.dylib",
-                "libonnxruntime.dylib" to "libonnxruntime.$onnxRuntimeMacosX64Version.dylib",
-            ),
-            runtimeFile = "libonnxruntime.$onnxRuntimeMacosX64Version.dylib",
+            artifact = "onnxruntime-osx-x86_64-$onnxRuntimeVersion.zip",
+            version = onnxRuntimeVersion,
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-osx-x86_64-$onnxRuntimeVersion.zip",
+            zip = true,
+            runtimeFile = "libonnxruntime.dylib",
         ),
         NativeLibSpec(
             targetName = "linuxX64",
             key = "linux-x64",
-            artifact = "onnxruntime-linux-x64-$onnxRuntimeVersion.tgz",
+            artifact = "onnxruntime-linux-x64-glibc2_17-Release-$onnxRuntimeVersion.zip",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-x64-$onnxRuntimeVersion.tgz",
-            zip = false,
-            symlinks = listOf(
-                "libonnxruntime.so.1" to "libonnxruntime.so.$onnxRuntimeVersion",
-                "libonnxruntime.so" to "libonnxruntime.so.1",
-            ),
-            runtimeFile = "libonnxruntime.so.1",
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-x64-glibc2_17-Release-$onnxRuntimeVersion.zip",
+            zip = true,
+            runtimeFile = "libonnxruntime.so",
         ),
         NativeLibSpec(
             targetName = "linuxArm64",
             key = "linux-aarch64",
-            artifact = "onnxruntime-linux-aarch64-$onnxRuntimeVersion.tgz",
+            artifact = "onnxruntime-linux-aarch64-glibc2_17-Release-$onnxRuntimeVersion.zip",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-aarch64-$onnxRuntimeVersion.tgz",
-            zip = false,
-            symlinks = listOf(
-                "libonnxruntime.so.1" to "libonnxruntime.so.$onnxRuntimeVersion",
-                "libonnxruntime.so" to "libonnxruntime.so.1",
-            ),
-            runtimeFile = "libonnxruntime.so.1",
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-aarch64-glibc2_17-Release-$onnxRuntimeVersion.zip",
+            zip = true,
+            runtimeFile = "libonnxruntime.so",
         ),
         NativeLibSpec(
             targetName = "mingwX64",
             key = "win-x64",
-            artifact = "onnxruntime-win-x64-$onnxRuntimeVersion.zip",
+            artifact = "onnxruntime-win-x64-MD-Release-$onnxRuntimeVersion.tar.bz2",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-win-x64-$onnxRuntimeVersion.zip",
-            zip = true,
-            symlinks = emptyList(),
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-win-x64-MD-Release-$onnxRuntimeVersion.tar.bz2",
+            zip = false,
             runtimeFile = "onnxruntime.dll",
         ),
     ).associateBy { it.targetName }
@@ -151,8 +133,8 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
     }
 
     val extractTask = if (spec.zip) {
-        // The Windows package is a plain zip without symlinks, so Gradle's
-        // zipTree is used (GNU tar on Linux cannot read zips).
+        // The macOS and Linux packages are plain zips without symlinks, so
+        // Gradle's zipTree is used (GNU tar on Linux cannot read zips).
         tasks.register<Copy>("extractNativeLib_$targetName") {
             group = "onnxruntime"
             description = "Extracts the onnxruntime $targetName package into native/${spec.key}."
@@ -164,21 +146,26 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
             from(zipTree(archive)) {
                 include("**/include/**", "**/lib/**")
                 exclude("**/*.pdb")
-                // Strip the top-level "onnxruntime-win-x64-<version>/" directory.
+                // Strip the top-level "onnxruntime-<platform>-<version>/" directory.
                 eachFile {
                     relativePath = RelativePath(true, *relativePath.segments.drop(1).toTypedArray())
                 }
             }
             into(libDir)
             doLast {
+                // zipTree materializes the stripped top-level directory as an
+                // empty folder; drop it.
+                libDir.listFiles()
+                    ?.filter { it.isDirectory && it.name.startsWith("onnxruntime-") }
+                    ?.forEach { it.deleteRecursively() }
                 marker.writeText(spec.version)
             }
         }
     } else {
-        // Use the system tar (bsdtar on macOS/Windows, GNU tar on Linux):
-        // it preserves the versioned symlinks Gradle's archive trees mangle.
-        // The macOS packages carry a leading "./" component, the Linux ones
-        // do not, so probe the first entry for the strip count.
+        // The Windows package is a tar.bz2; the system tar auto-detects the
+        // compression (bsdtar on macOS, GNU tar on Linux). The archives carry
+        // a top-level "onnxruntime-<platform>-<version>/" directory (possibly
+        // behind a leading "./"), so probe the first entry for the strip count.
         tasks.register<Exec>("extractNativeLib_$targetName") {
             group = "onnxruntime"
             description = "Extracts the onnxruntime $targetName package into native/${spec.key}."
@@ -189,18 +176,16 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
             }
             doFirst { libDir.mkdirs() }
             doFirst {
-                val stripComponents = if (spec.zip) 1 else {
-                    val first = ProcessBuilder("tar", "-tzf", archive.absolutePath)
-                        .redirectErrorStream(true)
-                        .start()
-                        .inputStream.bufferedReader()
-                        .use { it.readLine() }
-                    if (first.orEmpty().startsWith("./")) 2 else 1
-                }
+                val first = ProcessBuilder("tar", "-tf", archive.absolutePath)
+                    .redirectErrorStream(true)
+                    .start()
+                    .inputStream.bufferedReader()
+                    .use { it.readLine() }
+                val stripComponents = if (first.orEmpty().startsWith("./")) 2 else 1
                 commandLine = listOf(
-                    "tar", "-xzf", archive.absolutePath,
+                    "tar", "-xf", archive.absolutePath,
                     "--strip-components=$stripComponents", "-C", libDir.absolutePath,
-                    "--exclude=*.pdb", "--exclude=*.dSYM",
+                    "--exclude=*.pdb", "--exclude=*.exp", "--exclude=*.dSYM",
                 )
             }
             doLast {
@@ -210,8 +195,8 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
     }
 }
 
-// cinterop must run after the matching prebuilt package is downloaded,
-// extracted and (on Unix) its version symlinks recreated.
+// cinterop must run after the matching prebuilt package is downloaded and
+// extracted.
 tasks.configureEach {
     if (name.startsWith("cinteropOnnxruntime")) {
         val targetName = name
@@ -224,6 +209,17 @@ tasks.configureEach {
 }
 
 nativeLibSpecs.values.forEach { registerNativeLibTasks(it) }
+
+// The linker resolves `-lonnxruntime` from the extracted package; Gradle does
+// not track that file by itself, so feed it in as an input to relink whenever
+// the bundled library changes.
+tasks.withType<KotlinNativeLink>().configureEach {
+    val targetName = nativeLibSpecs.keys.firstOrNull { key ->
+        name.endsWith(key.replaceFirstChar { it.uppercase() })
+    } ?: return@configureEach
+    val spec = nativeLibSpecs.getValue(targetName)
+    inputs.file(nativeRoot.resolve(spec.key).resolve("lib").resolve(spec.runtimeFile))
+}
 
 // =========================================================================
 // cinterop def file: bindings are generated from the bundled C API header,
@@ -286,6 +282,15 @@ kotlin {
             }
         }
     }
+    // ==================== JS (onnxruntime-web, wasm) ====================
+    js {
+        nodejs()
+    }
+
+    // ==================== Wasm (onnxruntime-web, wasm) ====================
+    wasmJs {
+        nodejs()
+    }
 
     // ==================== Native (desktop only) ====================
     macosArm64()
@@ -325,14 +330,10 @@ kotlin.targets.withType<KotlinNativeTarget>().configureEach {
         group = "onnxruntime"
         description = "Copies the $targetName libonnxruntime next to the test binary."
         dependsOn(linkTask)
-        // The source may be a versioned symlink; refresh unconditionally so
-        // stale copies from previous extractions never linger.
+        // Refresh unconditionally so stale copies from previous extractions
+        // never linger.
         outputs.upToDateWhen { false }
         doFirst {
-            // The source may be a versioned symlink; always refresh the
-            // destination so stale copies from previous extractions don't
-            // linger (Gradle's up-to-date check compares source content, not
-            // link structure).
             File(linkTask.get().outputFile.get().parentFile, spec.runtimeFile).delete()
         }
         from(nativeRoot.resolve(spec.key).resolve("lib").resolve(spec.runtimeFile)) {
@@ -379,6 +380,19 @@ kotlin.targets.withType<KotlinNativeTarget>().configureEach {
             // implementation source is shared with the JVM target.
             kotlin.srcDir("src/jvmMain/kotlin")
         }
+        getByName("jsMain") {
+            dependencies {
+                // Official ONNX Runtime web package (wasm backend), consumed as npm.
+                implementation(npm("onnxruntime-web", onnxRuntimeWebVersion))
+            }
+        }
+
+        getByName("wasmJsMain") {
+            dependencies {
+                // Official ONNX Runtime web package (wasm backend), consumed as npm.
+                implementation(npm("onnxruntime-web", onnxRuntimeWebVersion))
+            }
+        }
 
         getByName("jvmTest") {
             dependencies {
@@ -405,7 +419,8 @@ mavenPublishing {
         description.set(
             "Kotlin Multiplatform bindings for ONNX Runtime (CPU). JVM and Android use the official " +
                 "com.microsoft.onnxruntime packages; Kotlin/Native targets (macOS x64/arm64, Linux x64/arm64, " +
-                "Windows x64) link the official prebuilt libonnxruntime shared library.",
+                "Windows x64) link prebuilt libonnxruntime shared libraries (csukuangfj/onnxruntime-libs); " +
+                "Kotlin/JS and Kotlin/Wasm use the official onnxruntime-web npm package (wasm).",
         )
         url.set("https://github.com/Enaium/onnxruntime-kmp")
         inceptionYear.set("2026")

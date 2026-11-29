@@ -58,7 +58,7 @@ internal fun resolveModelPath(): String {
  * The model is loaded from [modelPath]; the input name of mnist-8.onnx is
  * `Input3` and the output `Plus214_Output_0` (shape [1, 10]).
  */
-fun runMnistInference(modelPath: String, pixels: FloatArray): Int {
+suspend fun runMnistInference(modelPath: String, pixels: FloatArray): Int {
     check(pixels.size == 28 * 28) { "Expected 784 pixels, got ${pixels.size}" }
 
     val env = createEnv()

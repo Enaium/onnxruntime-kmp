@@ -32,7 +32,7 @@ class MnistInferenceTest {
     private val modelPath: String = resolveModelPath()
 
     @Test
-    fun sessionMetadataAndShapes() {
+    fun sessionMetadataAndShapes() = awaitTest {
         val env = createEnv()
         try {
             val session = createSession(env, modelPath)
@@ -48,7 +48,7 @@ class MnistInferenceTest {
     }
 
     @Test
-    fun createSessionFromBytes() {
+    fun createSessionFromBytes() = awaitTest {
         val env = createEnv()
         try {
             val bytes = readModelBytes()
@@ -64,7 +64,7 @@ class MnistInferenceTest {
     }
 
     @Test
-    fun zerosProduceValidLogits() {
+    fun zerosProduceValidLogits() = awaitTest {
         val env = createEnv()
         try {
             val session = createSession(env, modelPath)
@@ -83,7 +83,7 @@ class MnistInferenceTest {
     }
 
     @Test
-    fun runMnistInferenceRecognizesDigit() {
+    fun runMnistInferenceRecognizesDigit() = awaitTest {
         // A synthetic "3": the model is robust enough for a coarse bitmap.
         val pixels = FloatArray(28 * 28)
         for (y in 6 until 22) {
@@ -99,7 +99,7 @@ class MnistInferenceTest {
     }
 
     @Test
-    fun sessionOptionsAreHonored() {
+    fun sessionOptionsAreHonored() = awaitTest {
         val env = createEnv()
         try {
             val options = createSessionOptions()
@@ -121,7 +121,7 @@ class MnistInferenceTest {
     }
 
     @Test
-    fun invalidModelThrows() {
+    fun invalidModelThrows() = awaitTest {
         val env = createEnv()
         try {
             val thrown = kotlin.runCatching { createSession(env, byteArrayOf(1, 2, 3, 4)) }

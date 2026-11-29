@@ -224,7 +224,7 @@ internal class NativeSession internal constructor(
         return List(n.toInt()) { i -> nameOf(i.toULong()) }
     }
 
-    override fun run(
+    override suspend fun run(
         inputs: Map<String, Tensor>,
         outputs: Set<String>,
         runOptions: RunOptions?,
@@ -324,10 +324,10 @@ actual fun createRunOptions(): RunOptions = memScoped {
     NativeRunOptions(out.value)
 }
 
-actual fun createSession(env: Env, modelPath: String, options: SessionOptions?): Session =
+actual suspend fun createSession(env: Env, modelPath: String, options: SessionOptions?): Session =
     createSession(env, readFileBytes(modelPath), options)
 
-actual fun createSession(env: Env, model: ByteArray, options: SessionOptions?): Session {
+actual suspend fun createSession(env: Env, model: ByteArray, options: SessionOptions?): Session {
     val nativeEnv = env as NativeEnv
     return model.usePinned { pinned ->
         memScoped {

@@ -119,19 +119,21 @@ interface Session : AutoCloseable {
      * @param runOptions Optional per-run options.
      * @return A map of output name to result tensor. The returned tensors are
      *   backed by Kotlin arrays.
+     * Suspends until the run completes; on Kotlin/JS and Kotlin/Wasm it
+     * awaits the underlying `onnxruntime-web` promise.
      */
-    fun run(
+    suspend fun run(
         inputs: Map<String, Tensor>,
         outputs: Set<String> = outputNames.toSet(),
         runOptions: RunOptions? = null,
     ): Map<String, Tensor>
 
     /** Runs the model with all outputs computed. */
-    fun run(vararg inputs: Pair<String, Tensor>): Map<String, Tensor> =
+    suspend fun run(vararg inputs: Pair<String, Tensor>): Map<String, Tensor> =
         run(inputs.toMap())
 
     /** Runs the model with a single input. */
-    fun run(inputName: String, input: Tensor): Map<String, Tensor> =
+    suspend fun run(inputName: String, input: Tensor): Map<String, Tensor> =
         run(mapOf(inputName to input))
 
     override fun close() = Unit
@@ -143,8 +145,11 @@ interface Session : AutoCloseable {
  * @param env The environment owning the session.
  * @param modelPath Path to an `.onnx` (or `.ort`) model file.
  * @param options Optional session options.
+ *
+ * Suspends on Kotlin/JS and Kotlin/Wasm, where `onnxruntime-web` is
+ * asynchronous; completes synchronously on the JVM, Android and native.
  */
-expect fun createSession(env: Env, modelPath: String, options: SessionOptions? = null): Session
+expect suspend fun createSession(env: Env, modelPath: String, options: SessionOptions? = null): Session
 
 /**
  * Creates a [Session] from model bytes in memory.
@@ -153,4 +158,4 @@ expect fun createSession(env: Env, modelPath: String, options: SessionOptions? =
  * @param model The serialized model.
  * @param options Optional session options.
  */
-expect fun createSession(env: Env, model: ByteArray, options: SessionOptions? = null): Session
+expect suspend fun createSession(env: Env, model: ByteArray, options: SessionOptions? = null): Session

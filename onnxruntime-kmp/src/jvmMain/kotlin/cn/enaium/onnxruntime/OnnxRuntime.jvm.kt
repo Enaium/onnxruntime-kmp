@@ -111,7 +111,7 @@ internal class JvmSession internal constructor(
 
     override val outputNames: List<String> get() = ortSession.outputNames.toList()
 
-    override fun run(
+    override suspend fun run(
         inputs: Map<String, Tensor>,
         outputs: Set<String>,
         runOptions: RunOptions?,
@@ -150,7 +150,7 @@ internal class JvmSession internal constructor(
     override fun close() = ortSession.close()
 }
 
-actual fun createSession(env: Env, modelPath: String, options: SessionOptions?): Session {
+actual suspend fun createSession(env: Env, modelPath: String, options: SessionOptions?): Session {
     val jvmEnv = env as JvmEnv
     return JvmSession(
         jvmEnv.ortEnv,
@@ -165,7 +165,7 @@ actual fun createSession(env: Env, modelPath: String, options: SessionOptions?):
     )
 }
 
-actual fun createSession(env: Env, model: ByteArray, options: SessionOptions?): Session {
+actual suspend fun createSession(env: Env, model: ByteArray, options: SessionOptions?): Session {
     val jvmEnv = env as JvmEnv
     return JvmSession(
         jvmEnv.ortEnv,

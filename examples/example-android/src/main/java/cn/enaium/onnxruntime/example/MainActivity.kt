@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Runs the MNIST model bundled in assets and returns a status string. */
-    private fun runMnistInference(): String {
+    private suspend fun runMnistInference(): String {
         val model = assets.open("mnist-8.onnx").readBytes()
         val input = FloatTensor(longArrayOf(1, 1, 28, 28), FloatArray(28 * 28))
         val env = createEnv()
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MnistScreen(runInference: () -> String) {
+fun MnistScreen(runInference: suspend () -> String) {
     var status by remember { mutableStateOf("Press the button to run MNIST inference") }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

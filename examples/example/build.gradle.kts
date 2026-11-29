@@ -31,6 +31,18 @@ kotlin {
         }
     }
 
+    // The js target (onnxruntime-web wasm backend) builds and tests on any
+    // host; the example consumes it through the project dependency.
+    js {
+        nodejs()
+    }
+
+    // The wasmJs target (wasm-gc build of the same onnxruntime-web backend)
+    // builds and tests on any host as well.
+    wasmJs {
+        nodejs()
+    }
+
     if (hostOs.isMacOsX) {
         macosArm64 { binaries.executable() }
         macosX64 { binaries.executable() }
@@ -78,22 +90,21 @@ kotlin {
 // The klib embeds the link-time library path and an @loader_path / $ORIGIN
 // rpath, so the only thing the executables need is the shared library next
 // to the binary. Per target:
-//   macosArm64   -> libonnxruntime.1.dylib      (install name @rpath/libonnxruntime.1.dylib)
-//   macosX64     -> libonnxruntime.1.23.2.dylib (install name @rpath/libonnxruntime.1.23.2.dylib)
-//   linuxX64/Arm64 -> libonnxruntime.so.1       (SONAME libonnxruntime.so.1)
+//   macosArm64   -> libonnxruntime.dylib (install name @rpath/libonnxruntime.dylib)
+//   macosX64     -> libonnxruntime.dylib (install name @rpath/libonnxruntime.dylib)
+//   linuxX64/Arm64 -> libonnxruntime.so  (SONAME libonnxruntime.so)
 //   mingwX64     -> onnxruntime.dll
 // =========================================================================
 
 data class RuntimeLib(val targetName: String, val key: String, val version: String, val fileName: String)
 
-val onnxVersion = "1.31.1"
-val onnxMacosX64Version = "1.23.2"
+val onnxVersion = "1.31.0"
 
 val runtimeLibs = listOf(
-    RuntimeLib("macosArm64", "osx-arm64", onnxVersion, "libonnxruntime.1.dylib"),
-    RuntimeLib("macosX64", "osx-x86_64", onnxMacosX64Version, "libonnxruntime.$onnxMacosX64Version.dylib"),
-    RuntimeLib("linuxX64", "linux-x64", onnxVersion, "libonnxruntime.so.1"),
-    RuntimeLib("linuxArm64", "linux-aarch64", onnxVersion, "libonnxruntime.so.1"),
+    RuntimeLib("macosArm64", "osx-arm64", onnxVersion, "libonnxruntime.dylib"),
+    RuntimeLib("macosX64", "osx-x86_64", onnxVersion, "libonnxruntime.dylib"),
+    RuntimeLib("linuxX64", "linux-x64", onnxVersion, "libonnxruntime.so"),
+    RuntimeLib("linuxArm64", "linux-aarch64", onnxVersion, "libonnxruntime.so"),
     RuntimeLib("mingwX64", "win-x64", onnxVersion, "onnxruntime.dll"),
 ).associateBy { it.targetName }
 
@@ -140,6 +151,33 @@ tasks.withType<Test>().configureEach {
     if (name.contains("Test", ignoreCase = true)) {
         systemProperty("onnx.model.path", modelPath.absolutePath)
     }
+}
+
+// JS test: the node test process runs with the aggregated test package as
+// its working directory (rootProject/build/js/packages/<package>), so copy
+// the model there for the relative-path candidate to resolve.
+val jsTestPackageDir = rootProject.layout.buildDirectory.dir("js/packages/${rootProject.name}-${project.name}-test")
+tasks.register<Copy>("copyModelForJsTest") {
+    group = "example"
+    description = "Copies the mnist-8.onnx model next to the js test package."
+    from(modelPath)
+    into(jsTestPackageDir.map { it.dir("model") })
+}
+tasks.named("jsNodeTest") {
+    dependsOn("copyModelForJsTest")
+}
+
+// WasmJs test: same as js, but the test package lives under
+// rootProject/build/wasm/packages.
+val wasmJsTestPackageDir = rootProject.layout.buildDirectory.dir("wasm/packages/${rootProject.name}-${project.name}-test")
+tasks.register<Copy>("copyModelForWasmJsTest") {
+    group = "example"
+    description = "Copies the mnist-8.onnx model next to the wasmJs test package."
+    from(modelPath)
+    into(wasmJsTestPackageDir.map { it.dir("model") })
+}
+tasks.named("wasmJsNodeTest") {
+    dependsOn("copyModelForWasmJsTest")
 }
 
 // =========================================================================

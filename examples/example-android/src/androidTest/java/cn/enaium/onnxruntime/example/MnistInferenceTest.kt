@@ -26,9 +26,10 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.enaium.onnxruntime.FloatTensor
-import cn.enaium.onnxruntime.argMax
 import cn.enaium.onnxruntime.createEnv
+import cn.enaium.onnxruntime.argMax
 import cn.enaium.onnxruntime.createSession
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,7 +46,7 @@ class MnistInferenceTest {
         context.assets.open("mnist-8.onnx").readBytes()
 
     @Test
-    fun mnistClassifiesZeros() {
+    fun mnistClassifiesZeros() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val model = loadModel(context)
         val input = FloatTensor(longArrayOf(1, 1, 28, 28), FloatArray(28 * 28))

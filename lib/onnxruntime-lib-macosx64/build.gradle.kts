@@ -18,17 +18,17 @@ plugins {
 group = rootProject.group
 version = rootProject.version
 
-val onnxRuntimeVersion = "1.23.2"
+val onnxRuntimeVersion = "1.31.0"
 val targetName = "macosX64"
 val platformKey = "osx-x86_64"
 val classifier = targetName.lowercase()
 val resourceDir = "cn/enaium/onnxruntime/lib/$platformKey"
 
-// (name in the native/<key>/lib dir) to (name inside the JAR). Both the
-// versioned file and the SONAME/install-name alias are shipped so the
-// artifact is usable as a drop-in runtime library.
+// (name in the native/<key>/lib dir) to (name inside the JAR). The package
+// ships the shared library under its install name, so a single file is
+// enough.
 val libFiles = listOf(
-        "libonnxruntime.1.23.2.dylib" to "libonnxruntime.1.23.2.dylib"
+        "libonnxruntime.dylib" to "libonnxruntime.dylib"
 )
 
 val nativeLibDir = rootProject.projectDir.resolve("native/$platformKey/lib")

@@ -147,6 +147,14 @@ jobs:
       - name: Run example executable (linuxX64)
         run: ./gradlew --no-daemon :example:runLinuxX64
 
+      - name: Run js and wasmJs tests (node)
+        run: >
+          ./gradlew --no-daemon
+          :onnxruntime-kmp:jsNodeTest
+          :onnxruntime-kmp:wasmJsNodeTest
+          :example:jsNodeTest
+          :example:wasmJsNodeTest
+
       - name: Run full build
         run: ./gradlew --no-daemon build
 

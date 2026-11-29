@@ -7,9 +7,8 @@ plugins {
 
 allprojects {
     group = "cn.enaium.onnxruntime"
-    // Version scheme: <onnxruntime-version>.<revision>; bump the revision for
-    // each build against the same ONNX Runtime version. The bundled ONNX
-    // Runtime version is also set in gradle/libs.versions.toml and the native
+    // Project version; the final segment tracks the bundled ONNX Runtime
+    // version, which is also set in gradle/libs.versions.toml and the native
     // build scripts.
-    version = "1.31.1.1"
+    version = "1.0.4-fixed.1.31.0"
 }

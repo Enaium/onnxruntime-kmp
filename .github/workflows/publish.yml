@@ -8,10 +8,10 @@ name: Publish
 # runner:
 #
 #   macos-15      -> :onnxruntime-kmp metadata + jvm + android + Apple
-#                    klibs (macosArm64, macosX64; the macosX64 klib links
-#                    the last Intel-mac build, onnxruntime 1.23.2)
-#   ubuntu-latest -> :onnxruntime-kmp linuxX64 + linuxArm64 + mingwX64 klibs
-#                    (the prebuilt libonnxruntime is downloaded by the build)
+#                    klibs (macosArm64, macosX64)
+#   ubuntu-latest -> :onnxruntime-kmp linuxX64 + linuxArm64 + mingwX64 + js +
+#                    wasmJs klibs (the prebuilt libonnxruntime is downloaded
+#                    by the build)
 #
 # The kotlinMultiplatform metadata module (published from macOS) redirects to
 # the per-target klib modules, so all of them must be published before
@@ -98,6 +98,8 @@ jobs:
           :onnxruntime-kmp:publishLinuxX64PublicationToMavenCentralRepository
           :onnxruntime-kmp:publishLinuxArm64PublicationToMavenCentralRepository
           :onnxruntime-kmp:publishMingwX64PublicationToMavenCentralRepository
+          :onnxruntime-kmp:publishJsPublicationToMavenCentralRepository
+          :onnxruntime-kmp:publishWasmJsPublicationToMavenCentralRepository
           :onnxruntime-lib-linuxx64:publishToMavenCentral
           :onnxruntime-lib-linuxarm64:publishToMavenCentral
           :onnxruntime-lib-mingwx64:publishToMavenCentral

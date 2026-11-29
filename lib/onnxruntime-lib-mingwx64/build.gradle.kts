@@ -18,15 +18,14 @@ plugins {
 group = rootProject.group
 version = rootProject.version
 
-val onnxRuntimeVersion = "1.31.1"
+val onnxRuntimeVersion = "1.31.0"
 val targetName = "mingwX64"
 val platformKey = "win-x64"
 val classifier = targetName.lowercase()
 val resourceDir = "cn/enaium/onnxruntime/lib/$platformKey"
 
-// (name in the native/<key>/lib dir) to (name inside the JAR). Both the
-// versioned file and the SONAME/install-name alias are shipped so the
-// artifact is usable as a drop-in runtime library.
+// (name in the native/<key>/lib dir) to (name inside the JAR). The DLL and
+// its import library are packaged.
 val libFiles = listOf(
         "onnxruntime.dll" to "onnxruntime.dll",
         "onnxruntime.lib" to "onnxruntime.lib"
