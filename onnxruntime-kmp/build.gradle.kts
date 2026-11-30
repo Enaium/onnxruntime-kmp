@@ -5,7 +5,6 @@ import java.nio.file.Files
 import org.gradle.internal.os.OperatingSystem
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
-import org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -17,13 +16,13 @@ group = rootProject.group
 version = rootProject.version
 
 // =========================================================================
-// Prebuilt ONNX Runtime shared libraries
+// Prebuilt ONNX Runtime packages
 //
 // Instead of building onnxruntime from source, we download CPU-only prebuilt
 // packages from the csukuangfj/onnxruntime-libs GitHub releases (which, unlike
-// the official releases, keep shipping Intel-mac builds) and link against the
-// bundled shared library (libonnxruntime). The C API headers ship inside the
-// same package, so cinterop consumes them directly.
+// the official releases, keep shipping Intel-mac builds). The packages carry
+// the static library plus the C API headers, so cinterop embeds the archive
+// into the klib and consumers only depend on the published artifact.
 // =========================================================================
 
 val onnxRuntimeVersion = "1.31.0"
@@ -39,7 +38,10 @@ data class NativeLibSpec(
     val version: String,
     val url: String,
     val zip: Boolean,
-    val runtimeFile: String,
+    /** Static archive embedded into the klib, or null when the target links a shared library. */
+    val staticArchive: String?,
+    /** Shared runtime file consumers must ship when [staticArchive] is null. */
+    val runtimeFile: String?,
 )
 
 val nativeRoot = rootProject.projectDir.resolve("native")
@@ -51,39 +53,45 @@ fun nativeLibs(): Map<String, NativeLibSpec> {
         NativeLibSpec(
             targetName = "macosArm64",
             key = "osx-arm64",
-            artifact = "onnxruntime-osx-arm64-$onnxRuntimeVersion.zip",
+            artifact = "onnxruntime-osx-arm64-static_lib-$onnxRuntimeVersion.zip",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-osx-arm64-$onnxRuntimeVersion.zip",
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-osx-arm64-static_lib-$onnxRuntimeVersion.zip",
             zip = true,
-            runtimeFile = "libonnxruntime.dylib",
+            staticArchive = "libonnxruntime.a",
+            runtimeFile = null,
         ),
         NativeLibSpec(
             targetName = "macosX64",
             key = "osx-x86_64",
-            artifact = "onnxruntime-osx-x86_64-$onnxRuntimeVersion.zip",
+            artifact = "onnxruntime-osx-x86_64-static_lib-$onnxRuntimeVersion.zip",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-osx-x86_64-$onnxRuntimeVersion.zip",
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-osx-x86_64-static_lib-$onnxRuntimeVersion.zip",
             zip = true,
-            runtimeFile = "libonnxruntime.dylib",
+            staticArchive = "libonnxruntime.a",
+            runtimeFile = null,
         ),
         NativeLibSpec(
             targetName = "linuxX64",
             key = "linux-x64",
-            artifact = "onnxruntime-linux-x64-glibc2_17-Release-$onnxRuntimeVersion.zip",
+            artifact = "onnxruntime-linux-x64-static_lib-$onnxRuntimeVersion-glibc2_24.zip",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-x64-glibc2_17-Release-$onnxRuntimeVersion.zip",
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-x64-static_lib-$onnxRuntimeVersion-glibc2_24.zip",
             zip = true,
-            runtimeFile = "libonnxruntime.so",
+            staticArchive = "libonnxruntime.a",
+            runtimeFile = null,
         ),
         NativeLibSpec(
             targetName = "linuxArm64",
             key = "linux-aarch64",
-            artifact = "onnxruntime-linux-aarch64-glibc2_17-Release-$onnxRuntimeVersion.zip",
+            artifact = "onnxruntime-linux-aarch64-static_lib-$onnxRuntimeVersion-glibc2_24.zip",
             version = onnxRuntimeVersion,
-            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-aarch64-glibc2_17-Release-$onnxRuntimeVersion.zip",
+            url = "$release/v$onnxRuntimeVersion/onnxruntime-linux-aarch64-static_lib-$onnxRuntimeVersion-glibc2_24.zip",
             zip = true,
-            runtimeFile = "libonnxruntime.so",
+            staticArchive = "libonnxruntime.a",
+            runtimeFile = null,
         ),
+        // The Windows static archive is built with MSVC and cannot be linked by
+        // the mingw toolchain, so Windows keeps linking the shared library.
         NativeLibSpec(
             targetName = "mingwX64",
             key = "win-x64",
@@ -91,12 +99,54 @@ fun nativeLibs(): Map<String, NativeLibSpec> {
             version = onnxRuntimeVersion,
             url = "$release/v$onnxRuntimeVersion/onnxruntime-win-x64-MD-Release-$onnxRuntimeVersion.tar.bz2",
             zip = false,
+            staticArchive = null,
             runtimeFile = "onnxruntime.dll",
         ),
     ).associateBy { it.targetName }
 }
 
 val nativeLibSpecs = nativeLibs()
+
+// =========================================================================
+// Linux libstdc++
+//
+// Kotlin/Native's Linux sysroot ships GCC 8, whose libstdc++ predates the
+// __cxx11 std::filesystem ABI used by the prebuilt ONNX Runtime objects. The
+// build therefore embeds a pinned Debian bookworm libstdc++ (GCC 12) into the
+// klib as well, together with the glibc shims in src/nativeInterop/linux.
+// =========================================================================
+
+data class LibstdcxxPackage(val deb: String, val member: String, val archive: String)
+
+data class LibstdcxxSpec(val packages: List<LibstdcxxPackage>)
+
+val libstdcxxSpecs = mapOf(
+    "linuxX64" to LibstdcxxSpec(
+        listOf(
+            LibstdcxxPackage(
+                "libstdc++-12-dev_12.2.0-14+deb12u1_amd64.deb",
+                "./usr/lib/gcc/x86_64-linux-gnu/12/libstdc++.a",
+                "libstdc++.a",
+            ),
+        ),
+    ),
+    "linuxArm64" to LibstdcxxSpec(
+        listOf(
+            LibstdcxxPackage(
+                "libstdc++-12-dev_12.2.0-14+deb12u1_arm64.deb",
+                "./usr/lib/gcc/aarch64-linux-gnu/12/libstdc++.a",
+                "libstdc++.a",
+            ),
+            // The aarch64 libstdc++ objects use the outline-atomics helpers
+            // from libgcc.
+            LibstdcxxPackage(
+                "libgcc-12-dev_12.2.0-14+deb12u1_arm64.deb",
+                "./usr/lib/gcc/aarch64-linux-gnu/12/libgcc.a",
+                "libgcc.a",
+            ),
+        ),
+    ),
+)
 
 // =========================================================================
 // Download + extract tasks (one pair per native target)
@@ -106,13 +156,16 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
     val targetName = spec.targetName
     val libDir = nativeRoot.resolve(spec.key)
     val marker = File(libDir, ".onnxruntime-version")
+    // The artifact name is part of the stamp: the static and shared packages of
+    // a release share the version but must not reuse each other's extraction.
+    val stamp = "${spec.artifact} ${spec.version}"
     val archive = downloadsDir.resolve(spec.artifact)
 
     val downloadTask = tasks.register("downloadNativeLib_$targetName") {
         group = "onnxruntime"
         description = "Downloads the onnxruntime $targetName prebuilt package."
         onlyIf {
-            val upToDate = marker.isFile && marker.readText().trim() == spec.version &&
+            val upToDate = marker.isFile && marker.readText().trim() == stamp &&
                 File(libDir, "include").isDirectory && File(libDir, "lib").isDirectory
             !upToDate
         }
@@ -140,7 +193,7 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
             description = "Extracts the onnxruntime $targetName package into native/${spec.key}."
             dependsOn(downloadTask)
             onlyIf {
-                !(marker.isFile && marker.readText().trim() == spec.version &&
+                !(marker.isFile && marker.readText().trim() == stamp &&
                     File(libDir, "include").isDirectory && File(libDir, "lib").isDirectory)
             }
             from(zipTree(archive)) {
@@ -158,7 +211,7 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
                 libDir.listFiles()
                     ?.filter { it.isDirectory && it.name.startsWith("onnxruntime-") }
                     ?.forEach { it.deleteRecursively() }
-                marker.writeText(spec.version)
+                marker.writeText(stamp)
             }
         }
     } else {
@@ -171,7 +224,7 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
             description = "Extracts the onnxruntime $targetName package into native/${spec.key}."
             dependsOn(downloadTask)
             onlyIf {
-                !(marker.isFile && marker.readText().trim() == spec.version &&
+                !(marker.isFile && marker.readText().trim() == stamp &&
                     File(libDir, "include").isDirectory && File(libDir, "lib").isDirectory)
             }
             doFirst { libDir.mkdirs() }
@@ -189,45 +242,98 @@ fun registerNativeLibTasks(spec: NativeLibSpec) {
                 )
             }
             doLast {
-                marker.writeText(spec.version)
+                marker.writeText(stamp)
             }
         }
     }
 }
 
-// cinterop must run after the matching prebuilt package is downloaded and
-// extracted.
+// cinterop must run after the matching package is downloaded and extracted;
+// it embeds the static archive into the klib, so the archive is an input too.
 tasks.configureEach {
     if (name.startsWith("cinteropOnnxruntime")) {
         val targetName = name
             .removePrefix("cinteropOnnxruntime")
             .replaceFirstChar { it.lowercase() }
         if (nativeLibSpecs.containsKey(targetName)) {
+            val spec = nativeLibSpecs.getValue(targetName)
             dependsOn("downloadNativeLib_$targetName", "extractNativeLib_$targetName")
+            spec.staticArchive?.let {
+                inputs.file(nativeRoot.resolve(spec.key).resolve("lib").resolve(it))
+            }
+            if (targetName in libstdcxxSpecs) {
+                dependsOn("downloadLibstdcxx_$targetName", "extractLibstdcxx_$targetName")
+                inputs.file(nativeRoot.resolve(spec.key).resolve("libstdcxx").resolve("libstdc++.a"))
+            }
         }
     }
 }
 
 nativeLibSpecs.values.forEach { registerNativeLibTasks(it) }
 
-// The linker resolves `-lonnxruntime` from the extracted package; Gradle does
-// not track that file by itself, so feed it in as an input to relink whenever
-// the bundled library changes.
-tasks.withType<KotlinNativeLink>().configureEach {
-    val targetName = nativeLibSpecs.keys.firstOrNull { key ->
-        name.endsWith(key.replaceFirstChar { it.uppercase() })
-    } ?: return@configureEach
-    val spec = nativeLibSpecs.getValue(targetName)
-    // The extractor Copy task owns native/<key>, so declare the ordering
-    // explicitly (a cached link would otherwise prune the dependency chain).
-    dependsOn("extractNativeLib_$targetName")
-    inputs.file(nativeRoot.resolve(spec.key).resolve("lib").resolve(spec.runtimeFile))
+fun registerLibstdcxxTasks(targetName: String, spec: LibstdcxxSpec) {
+    val key = nativeLibSpecs.getValue(targetName).key
+    val outDir = nativeRoot.resolve(key).resolve("libstdcxx")
+    val marker = File(outDir, ".libstdcxx-version")
+    val markerValue = spec.packages.joinToString(" ") { it.deb }
+    val upToDate = {
+        marker.isFile && marker.readText().trim() == markerValue &&
+            spec.packages.all { File(outDir, it.archive).isFile }
+    }
+
+    val downloadTask = tasks.register("downloadLibstdcxx_$targetName") {
+        group = "onnxruntime"
+        description = "Downloads the pinned GCC runtime packages for $targetName."
+        onlyIf { !upToDate() }
+        doLast {
+            downloadsDir.mkdirs()
+            for (pkg in spec.packages) {
+                val archive = downloadsDir.resolve(pkg.deb)
+                if (archive.isFile) continue
+                val url = "https://deb.debian.org/debian/pool/main/g/gcc-12/${pkg.deb}"
+                val connection = URI(url).toURL().openConnection()
+                connection.setRequestProperty("User-Agent", "onnxruntime-kmp-gradle")
+                connection.connect()
+                if ((connection as HttpURLConnection).responseCode != 200) {
+                    error("Failed to download $url: HTTP ${connection.responseCode}")
+                }
+                val tmp = File.createTempFile("libstdcxx", ".part", downloadsDir)
+                connection.inputStream.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                }
+                tmp.renameTo(archive)
+            }
+        }
+    }
+
+    tasks.register<Exec>("extractLibstdcxx_$targetName") {
+        group = "onnxruntime"
+        description = "Extracts the GCC runtime archives from the pinned Debian packages."
+        dependsOn(downloadTask)
+        onlyIf { !upToDate() }
+        doFirst { outDir.mkdirs() }
+        doFirst {
+            commandLine = listOf(
+                "bash", "-c",
+                spec.packages.joinToString(" && ") { pkg ->
+                    val archive = downloadsDir.resolve(pkg.deb)
+                    "ar p '${archive.absolutePath}' data.tar.xz | " +
+                        "tar -xJ -C '${outDir.absolutePath}' '${pkg.member}' && " +
+                        "mv '${outDir.absolutePath}/${pkg.member.substring(2)}' " +
+                        "'${outDir.absolutePath}/${pkg.archive}' && rm -rf '${outDir.absolutePath}/usr'"
+                },
+            )
+        }
+        doLast { marker.writeText(markerValue) }
+    }
 }
+
+libstdcxxSpecs.forEach { (targetName, spec) -> registerLibstdcxxTasks(targetName, spec) }
 
 // =========================================================================
 // cinterop def file: bindings are generated from the bundled C API header,
-// and the linker options embed the shared library location + rpath into the
-// produced klib, so consumers don't need to configure anything.
+// and the static runtime is embedded into the produced klib, so consumers
+// don't need to configure anything.
 // =========================================================================
 
 fun onnxruntimeDefFile(targetName: String): File {
@@ -238,15 +344,6 @@ fun onnxruntimeDefFile(targetName: String): File {
     val libDir = nativeRoot.resolve(spec.key).resolve("lib").absolutePath.replace('\\', '/')
     val includeDir = nativeRoot.resolve(spec.key).resolve("include").absolutePath.replace('\\', '/')
 
-    val linkerOpts = mutableListOf(
-        "-L$libDir",
-        "-lonnxruntime",
-    )
-    when (spec.targetName) {
-        "macosArm64", "macosX64" -> linkerOpts += "-rpath @loader_path"
-        "linuxX64", "linuxArm64" -> linkerOpts += "-rpath ${'$'}ORIGIN"
-    }
-
     val dir = layout.buildDirectory.dir("def").get().asFile
     dir.mkdirs()
     val file = File(dir, "onnxruntime-$targetName.def")
@@ -254,10 +351,67 @@ fun onnxruntimeDefFile(targetName: String): File {
         buildString {
             appendLine("headers = onnxruntime_c_api.h")
             appendLine("compilerOpts = -std=c11 -I$includeDir")
-            appendLine("linkerOpts = ${linkerOpts.joinToString(" ")}")
+            val staticArchive = spec.staticArchive
+            if (staticArchive != null) {
+                // The archive is embedded into the klib, so consumers link
+                // nothing themselves; the options below only add the platform
+                // libraries it needs.
+                val staticLibraries = mutableListOf(staticArchive)
+                val libraryPaths = mutableListOf(libDir)
+                if (targetName in libstdcxxSpecs) {
+                    staticLibraries += libstdcxxSpecs.getValue(targetName).packages.map { it.archive }
+                    staticLibraries += "libortshims.a"
+                    libraryPaths += nativeRoot.resolve(spec.key).resolve("libstdcxx")
+                        .absolutePath.replace('\\', '/')
+                    libraryPaths += project.file("src/nativeInterop/linux")
+                        .resolve(if (targetName == "linuxX64") "x86_64" else "aarch64")
+                        .absolutePath.replace('\\', '/')
+                }
+                appendLine("staticLibraries = ${staticLibraries.joinToString(" ")}")
+                appendLine("libraryPaths = ${libraryPaths.joinToString(" ")}")
+                val platformLibs = when (targetName) {
+                    "macosArm64", "macosX64" -> "-framework Foundation -framework CoreFoundation"
+                    "linuxX64", "linuxArm64" -> "-ldl -lpthread -lrt"
+                    else -> ""
+                }
+                if (platformLibs.isNotEmpty()) {
+                    appendLine("linkerOpts = $platformLibs")
+                }
+            } else {
+                // Targets that cannot embed the static archive (Windows) link
+                // the shared library; consumers ship the runtime file.
+                appendLine("linkerOpts = -L$libDir -lonnxruntime " + when (targetName) {
+                    "mingwX64" -> "-ladvapi32 -lws2_32 -lshlwapi -ldbghelp -lole32 -loleaut32 -luuid -luser32"
+                    else -> ""
+                })
+            }
         },
     )
     return file
+}
+
+// Shared-library targets (Windows) need the runtime next to the test binary;
+// the static targets are self-contained.
+kotlin.targets.withType<KotlinNativeTarget>().configureEach {
+    val targetName = name
+    val spec = nativeLibSpecs.getValue(targetName)
+    val runtimeFile = spec.runtimeFile ?: return@configureEach
+    tasks.register<Copy>("copyRuntimeLib_$targetName") {
+        group = "onnxruntime"
+        description = "Copies the $targetName runtime next to the test binary."
+        dependsOn(
+            "linkDebugTest${targetName.replaceFirstChar { it.uppercase() }}",
+            "extractNativeLib_$targetName",
+        )
+        outputs.upToDateWhen { false }
+        from(nativeRoot.resolve(spec.key).resolve("lib").resolve(runtimeFile))
+        into(layout.buildDirectory.dir("bin/$targetName/debugTest"))
+    }
+    tasks.configureEach {
+        if (name == "${targetName}Test") {
+            dependsOn("copyRuntimeLib_$targetName")
+        }
+    }
 }
 
 kotlin {
@@ -319,36 +473,6 @@ targets.withType<KotlinNativeTarget> {
             }
         }
         defaultSourceSet.kotlin.srcDir("src/nativeMain/kotlin")
-    }
-}
-
-// Native tests run against the prebuilt shared library: copy it next to the
-// test binary, where the embedded @loader_path / $ORIGIN rpath finds it.
-kotlin.targets.withType<KotlinNativeTarget>().configureEach {
-    val targetName = this.name
-    val spec = nativeLibSpecs.getValue(targetName)
-    val capitalized = targetName.replaceFirstChar { it.uppercase() }
-    val linkTask = tasks.named<KotlinNativeLink>("linkDebugTest$capitalized")
-    tasks.register<Copy>("copyRuntimeLib_$targetName") {
-        group = "onnxruntime"
-        description = "Copies the $targetName libonnxruntime next to the test binary."
-        dependsOn(linkTask)
-        dependsOn("extractNativeLib_$targetName")
-        // Refresh unconditionally so stale copies from previous extractions
-        // never linger.
-        outputs.upToDateWhen { false }
-        doFirst {
-            File(linkTask.get().outputFile.get().parentFile, spec.runtimeFile).delete()
-        }
-        from(nativeRoot.resolve(spec.key).resolve("lib").resolve(spec.runtimeFile)) {
-            rename { spec.runtimeFile }
-        }
-        into(linkTask.get().outputFile.get().parentFile)
-    }
-    tasks.configureEach {
-        if (name == "${targetName}Test") {
-            dependsOn("copyRuntimeLib_$targetName")
-        }
     }
 }
 
@@ -423,7 +547,7 @@ mavenPublishing {
         description.set(
             "Kotlin Multiplatform bindings for ONNX Runtime (CPU). JVM and Android use the official " +
                 "com.microsoft.onnxruntime packages; Kotlin/Native targets (macOS x64/arm64, Linux x64/arm64, " +
-                "Windows x64) link prebuilt libonnxruntime shared libraries (csukuangfj/onnxruntime-libs); " +
+                "Windows x64) embed the prebuilt libonnxruntime static library (csukuangfj/onnxruntime-libs); " +
                 "Kotlin/JS and Kotlin/Wasm use the official onnxruntime-web npm package (wasm).",
         )
         url.set("https://github.com/Enaium/onnxruntime-kmp")

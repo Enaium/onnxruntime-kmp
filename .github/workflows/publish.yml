@@ -30,7 +30,7 @@ name: Publish
 
 jobs:
   publish-macos:
-    name: Publish macOS (metadata + jvm + android + Apple klibs + darwin libs)
+    name: Publish macOS (metadata + jvm + android + Apple klibs)
     runs-on: macos-15
     steps:
       - name: Check out repository
@@ -61,15 +61,13 @@ jobs:
           :onnxruntime-kmp:publishAndroidPublicationToMavenCentralRepository
           :onnxruntime-kmp:publishMacosArm64PublicationToMavenCentralRepository
           :onnxruntime-kmp:publishMacosX64PublicationToMavenCentralRepository
-          :onnxruntime-lib-macosarm64:publishToMavenCentral
-          :onnxruntime-lib-macosx64:publishToMavenCentral
           --continue
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
 
   publish-linux:
-    name: Publish Linux (linuxX64 + linuxArm64 + mingwX64 klibs + linux/windows libs)
+    name: Publish Linux (linuxX64 + linuxArm64 + mingwX64 + js + wasmJs klibs + windows lib)
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -100,8 +98,6 @@ jobs:
           :onnxruntime-kmp:publishMingwX64PublicationToMavenCentralRepository
           :onnxruntime-kmp:publishJsPublicationToMavenCentralRepository
           :onnxruntime-kmp:publishWasmJsPublicationToMavenCentralRepository
-          :onnxruntime-lib-linuxx64:publishToMavenCentral
-          :onnxruntime-lib-linuxarm64:publishToMavenCentral
           :onnxruntime-lib-mingwx64:publishToMavenCentral
           --continue
         env:

@@ -10,5 +10,5 @@ allprojects {
     // Project version; the final segment tracks the bundled ONNX Runtime
     // version, which is also set in gradle/libs.versions.toml and the native
     // build scripts.
-    version = "1.0.4-fixed.1.31.0"
+    version = "1.0.5-fixed.1.31.0"
 }

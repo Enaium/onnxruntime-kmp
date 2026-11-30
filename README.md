@@ -10,11 +10,11 @@ source builds — every target consumes a prebuilt runtime.
 | Android | [`com.microsoft.onnxruntime:onnxruntime-android`](https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android) | Maven AAR, pulled in transitively |
 | JS (browser / node) | [`onnxruntime-web`](https://www.npmjs.com/package/onnxruntime-web) (wasm execution provider) | npm, pulled in transitively |
 | Wasm (`wasmJs`) | [`onnxruntime-web`](https://www.npmjs.com/package/onnxruntime-web) (wasm execution provider) | npm, pulled in transitively |
-| macOS arm64 / x64 | prebuilt `libonnxruntime` 1.31.0 | cinterop + dynamic library |
-| Linux x64 / arm64 | prebuilt `libonnxruntime` 1.31.0 (glibc 2.17 build) | cinterop + dynamic library |
-| Windows x64 | prebuilt `onnxruntime.dll` 1.31.0 | cinterop + dynamic library |
+| macOS arm64 / x64 | prebuilt `libonnxruntime` 1.31.0, **statically embedded in the klib** | dependency only |
+| Linux x64 / arm64 | prebuilt `libonnxruntime` 1.31.0, **statically embedded in the klib** | dependency only |
+| Windows x64 | prebuilt `onnxruntime.dll` 1.31.0 (shared; see [Windows](#windows-x64)) | dependency + runtime DLL |
 
-Current version: `1.0.4-fixed.1.31.0` — the suffix tracks the bundled ONNX
+Current version: `1.0.5-fixed.1.31.0` — the suffix tracks the bundled ONNX
 Runtime version. The js/wasm backends use `onnxruntime-web` 1.31.1 (the newest
 stable 1.31 npm release; npm has no 1.31.0).
 
@@ -30,10 +30,11 @@ old runtime.
   packages bundle the per-platform native library and load it automatically.
 - **JS / Wasm** — wraps `onnxruntime-web`. Its API is promise-based, so
   `createSession` and `Session.run` are `suspend` functions.
-- **Kotlin/Native** — cinterop over the C API header shipped in the prebuilt
-  package. The klib embeds the link configuration (`-L`, `-lonnxruntime`, and an
-  `@loader_path` / `$ORIGIN` rpath); the runtime itself ships separately (see
-  [Kotlin/Native](#kotlin-native-extra-step)).
+- **Kotlin/Native** — cinterop consumes the C API header and **embeds the
+  prebuilt static archive into the klib** (`staticLibraries`), so consumers link
+  nothing themselves and ship no runtime. On Linux the klib also embeds a modern
+  libstdc++ plus a few glibc compatibility shims, because Kotlin/Native's sysroot
+  predates the C++17 filesystem ABI used by the prebuilt objects.
 
 `createSession` and `Session.run` are `suspend` on every target. On JVM, Android
 and Kotlin/Native they complete synchronously inside the suspend call; on
@@ -42,8 +43,6 @@ Kotlin/JS and Kotlin/Wasm they really suspend.
 ## Installation
 
 Published to Maven Central since `1.0.0`.
-
-### Multiplatform
 
 ```kotlin
 // settings.gradle.kts
@@ -57,22 +56,22 @@ dependencyResolutionManagement {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("cn.enaium.onnxruntime:onnxruntime-kmp:1.0.4-fixed.1.31.0")
+            implementation("cn.enaium.onnxruntime:onnxruntime-kmp:1.0.5-fixed.1.31.0")
         }
     }
 }
 ```
 
-The Gradle metadata resolves the matching variant per target, including the
-transitive Maven (JVM/Android) and npm (js/wasmJs) runtime dependencies. No
-extra setup is needed for those targets.
+The Gradle metadata resolves the matching variant per target. Maven
+(JVM/Android), npm (js/wasmJs) and the Kotlin/Native static runtime are all
+pulled in transitively; no extra setup is required.
 
 ### JVM only
 
 ```kotlin
 // module build.gradle.kts
 dependencies {
-    implementation("cn.enaium.onnxruntime:onnxruntime-kmp-jvm:1.0.4-fixed.1.31.0")
+    implementation("cn.enaium.onnxruntime:onnxruntime-kmp-jvm:1.0.5-fixed.1.31.0")
 }
 ```
 
@@ -81,7 +80,7 @@ dependencies {
 ```kotlin
 // module build.gradle.kts
 dependencies {
-    implementation("cn.enaium.onnxruntime:onnxruntime-kmp-android:1.0.4-fixed.1.31.0")
+    implementation("cn.enaium.onnxruntime:onnxruntime-kmp-android:1.0.5-fixed.1.31.0")
 }
 ```
 
@@ -94,37 +93,13 @@ Nothing beyond the dependency above: the `onnxruntime-web` npm package travels
 with the Gradle module metadata. Both browser and node environments work (the
 example tests run under node).
 
-### Kotlin/Native (extra step)
+### Windows x64
 
-A klib cannot embed a shared library, and the build-machine path baked into the
-published klib does not exist on consumer machines. Kotlin/Native consumers
-therefore provide the linker search path and ship the library themselves:
-
-1. Obtain the runtime for the target from the published artifact (the jar contains
-   the shared library) or from the matching `csukuangfj/onnxruntime-libs` release.
-2. Point the linker at it and ship it next to the final binary — the embedded
-   `@loader_path` (macOS) / `$ORIGIN` (Linux) rpath finds it there.
-
-```kotlin
-// e.g. for linuxX64
-val libDir = layout.projectDirectory.dir("onnxruntime-lib") // directory holding libonnxruntime.so
-
-kotlin {
-    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
-        binaries.all {
-            linkerOpts("-L${libDir.asFile.absolutePath}", "-lonnxruntime")
-        }
-    }
-}
-```
-
-| Platform | Artifact to resolve | Runtime file to ship |
-| --- | --- | --- |
-| macOS arm64 | `cn.enaium.onnxruntime:onnxruntime-lib-macosarm64:1.0.4-fixed.1.31.0` | `libonnxruntime.dylib` |
-| macOS x64 | `cn.enaium.onnxruntime:onnxruntime-lib-macosx64:1.0.4-fixed.1.31.0` | `libonnxruntime.dylib` |
-| Linux x64 | `cn.enaium.onnxruntime:onnxruntime-lib-linuxx64:1.0.4-fixed.1.31.0` | `libonnxruntime.so` |
-| Linux arm64 | `cn.enaium.onnxruntime:onnxruntime-lib-linuxarm64:1.0.4-fixed.1.31.0` | `libonnxruntime.so` |
-| Windows x64 | `cn.enaium.onnxruntime:onnxruntime-lib-mingwx64:1.0.4-fixed.1.31.0` | `onnxruntime.dll` |
+The Windows static archive is built with MSVC and cannot be linked by the mingw
+toolchain, so the Windows klib links the shared `onnxruntime.dll` instead. Ship
+that DLL next to the executable; it is available in
+`cn.enaium.onnxruntime:onnxruntime-lib-mingwx64:1.0.5-fixed.1.31.0`.
+macOS and Linux need no such step.
 
 ## Usage
 
@@ -149,8 +124,7 @@ suspend fun classify(modelPath: String, pixels: FloatArray): Int {
 }
 ```
 
-Outside coroutine code, wrap the call: `runBlocking { classify(path, pixels) }`
-(JVM/Android/Native).
+Outside coroutine code, wrap the call: `runBlocking { classify(path, pixels) }`.
 
 ### API overview
 
@@ -185,9 +159,10 @@ Outside coroutine code, wrap the call: `runBlocking { classify(path, pixels) }`
 ## Building from this repository
 
 Requirements: JDK 21, Gradle 9.7 (wrapper), Xcode for the Apple targets and
-the Android SDK for the Android modules. The Kotlin/Native prebuilt packages are
-downloaded and extracted into `native/` (git-ignored) automatically on the first
-build.
+the Android SDK for the Android modules. On the first build the prebuilt
+packages are downloaded and extracted into `native/` (git-ignored); the Linux
+targets additionally fetch the pinned Debian GCC runtime archives that are
+embedded into their klibs.
 
 ```bash
 ./gradlew build                        # all host buildable targets + tests
@@ -197,15 +172,16 @@ build.
 ./gradlew :example:jsNodeTest          # Kotlin/JS example tests (node)
 ./gradlew :example:wasmJsNodeTest      # Kotlin/Wasm example tests (node)
 ./gradlew :example-android:assembleDebug
-./gradlew publishToMavenLocal          # publish the library and runtime artifacts locally
+./gradlew publishToMavenLocal          # publish the library locally
 ```
 
 ## Repository layout
 
 - `onnxruntime-kmp` — the multiplatform library: common API, JVM/Android Java API
-  wrappers, Kotlin/Native cinterop, and the js/wasm `onnxruntime-web` backends.
-- `lib/onnxruntime-lib-<platform>` — the five artifacts that package the prebuilt
-  runtime for Kotlin/Native consumers.
+  wrappers, Kotlin/Native cinterop (with the embedded static runtime) and the
+  js/wasm `onnxruntime-web` backends. `src/nativeInterop/linux` holds the glibc
+  compatibility shims used by the Linux klibs.
+- `lib/onnxruntime-lib-mingwx64` — the runtime artifact for Windows consumers.
 - `examples/…` — the example projects listed above.
 - `.github/workflows/test.yml` / `publish.yml` — CI (test workflow) and Maven
   Central publishing (manual dispatch).
@@ -213,6 +189,10 @@ build.
 ## Notes
 
 - CPU execution provider only; GPU/CUDA packages are deliberately not included.
+- The Kotlin/Native klibs are large (roughly 21–26 MB per target) because they
+  carry the static runtime; consumers' executables grow by a similar amount.
+- Linux executables require glibc ≥ 2.24, the baseline of the prebuilt static
+  ONNX Runtime.
 - The js/wasm backends only configure the global `ort.env` (closing the env is a
   no-op), and `RunOptions.setTerminate` affects only runs started afterwards —
   `onnxruntime-web` cannot interrupt an in-flight inference through its options.

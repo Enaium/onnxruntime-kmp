@@ -5,9 +5,10 @@ name: Test
   workflow_dispatch:
 
 # Builds and tests each platform on the runner that can run it. The prebuilt
-# libonnxruntime shared libraries are downloaded by the build itself, so no
-# cross-compilers are needed; every klib except the Apple ones is built on
-# the Linux runner, and every Apple klib on the macOS runner.
+# ONNX Runtime packages are downloaded by the build itself (the Kotlin/Native
+# klibs embed the static runtime), so no cross-compilers are needed; every klib
+# except the Apple ones is built on the Linux runner, and every Apple klib on
+# the macOS runner.
 #
 #   macOS ARM64   -> :onnxruntime-kmp metadata + jvm + android + Apple klibs,
 #                    JVM + native tests, example executables
@@ -64,12 +65,6 @@ jobs:
 
       - name: Link macosX64 test binary
         run: ./gradlew --no-daemon :onnxruntime-kmp:linkDebugTestMacosX64
-
-      - name: Build darwin lib artifacts
-        run: >
-          ./gradlew --no-daemon
-          :onnxruntime-lib-macosarm64:jar
-          :onnxruntime-lib-macosx64:jar
 
       - name: Run example JVM tests
         run: ./gradlew --no-daemon :example:jvmTest
@@ -131,12 +126,8 @@ jobs:
           :onnxruntime-kmp:linkDebugTestLinuxArm64
           :onnxruntime-kmp:linkDebugTestMingwX64
 
-      - name: Build linux and windows lib artifacts
-        run: >
-          ./gradlew --no-daemon
-          :onnxruntime-lib-linuxx64:jar
-          :onnxruntime-lib-linuxarm64:jar
-          :onnxruntime-lib-mingwx64:jar
+      - name: Build windows lib artifacts
+        run: ./gradlew --no-daemon :onnxruntime-lib-mingwx64:jar
 
       - name: Run example JVM tests
         run: ./gradlew --no-daemon :example:jvmTest

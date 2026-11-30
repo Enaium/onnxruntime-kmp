@@ -49,16 +49,7 @@ project(":example").projectDir = file("examples/example")
 include(":example-android")
 project(":example-android").projectDir = file("examples/example-android")
 
-// Per-platform artifacts that ship the prebuilt libonnxruntime shared
-// library (the klib cannot embed dynamic libraries).
-listOf(
-    "macosarm64",
-    "macosx64",
-    "linuxx64",
-    "linuxarm64",
-    "mingwx64",
-).forEach { classifier ->
-    val name = ":onnxruntime-lib-$classifier"
-    include(name)
-    project(name).projectDir = file("lib/onnxruntime-lib-$classifier")
-}
+// Windows links the shared library (the MSVC-built static archive cannot be
+// linked by the mingw toolchain), so this artifact ships the runtime DLL.
+include(":onnxruntime-lib-mingwx64")
+project(":onnxruntime-lib-mingwx64").projectDir = file("lib/onnxruntime-lib-mingwx64")
